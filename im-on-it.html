@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why LLMs say "I'm on it" but are actually doing nothing</title>
+<style>
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; color-scheme: light; }
+  body {
+    margin: 0;
+    background: #fff;
+    color: #222;
+    font: 18px/1.55 Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
+  }
+  main { max-width: 680px; margin: 0 auto; padding: 40px 20px 70px; }
+  h1 { font-size: 34px; line-height: 1.2; margin: 0 0 8px; }
+  .byline { font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #666; margin: 0 0 30px; }
+  h2 { font-size: 22px; line-height: 1.3; margin: 38px 0 10px; }
+  p { margin: 0 0 18px; }
+  code, pre, .ctx { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  code { font-size: .85em; background: #f0f0f0; padding: 1px 4px; border-radius: 3px; }
+  ol, ul { padding-left: 1.3em; margin: 0 0 18px; }
+  li { margin-bottom: 8px; }
+
+  .demo { border: 1px solid #ccc; border-radius: 4px; background: #fafafa; margin: 24px 0 28px; }
+  .how, .hint, .status, button, footer, #log, #gWhy { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .how { margin: 0; padding: 10px 12px; font-size: 15px; font-weight: 600; line-height: 1.4; border-bottom: 1px solid #ddd; }
+  .ask { margin: 0; padding: 10px 12px 0; border-top: 1px solid #ddd; font: 600 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .ask + .demo-foot { border-top: 0; padding-top: 8px; }
+  .scene { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0 0 10px; }
+  .how.mid { border-top: 1px solid #ddd; }
+  .demo-body { padding: 12px; }
+  .demo-foot { border-top: 1px solid #ddd; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font-size: 15px; color: #222; background: #fff; border: 1px solid #888; border-radius: 4px; padding: 7px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { background: #e6e6e6; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:focus-visible { outline: 2px solid #1a5fb4; outline-offset: 1px; }
+  .hint, .status { font-size: 14px; line-height: 1.45; color: #555; margin: 10px 0 0; }
+  .status { min-height: 1.45em; }
+  .ask { min-height: 2.8em; }
+  .tx { font-size: 13.5px; line-height: 1.6; margin: 0; white-space: pre-wrap; background: #fff; border: 1px solid #ddd; padding: 10px; }
+  .tx .ghost { color: #1c7c3c; }
+  .tx .new { background: #e4e4e4; }
+
+  .have { list-style: none; margin: 0; padding: 10px 12px; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .have li { margin: 0 0 4px; padding-left: 24px; position: relative; }
+  .have li::before { position: absolute; left: 0; font-weight: 700; }
+  .have.yes li::before { content: "\2713"; color: #1c7c3c; }
+  .have.no li::before { content: "\2717"; color: #b3261e; }
+  .bubbles { display: flex; flex-direction: column; gap: 8px; min-height: 230px; }
+  #forkNote { min-height: 2.9em; }
+  .msg .new { background: #fff3a6; }
+
+  #chat { display: flex; flex-direction: column; gap: 8px; height: 320px; overflow: auto; }
+  #chat:empty::before { content: "No messages yet"; color: #aaa; font: 14px system-ui, sans-serif; margin: auto; }
+  .msg { flex-shrink: 0; max-width: 86%; padding: 8px 11px; border-radius: 12px; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; white-space: pre-wrap; }
+  .msg.you { align-self: flex-end; background: #2b6cb0; color: #fff; }
+  .msg.bot { align-self: flex-start; background: #e9e9eb; }
+
+  .steps { list-style: none; margin: 0 0 12px; padding: 0; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; counter-reset: st; cursor: default; user-select: none; }
+  .steps li { counter-increment: st; padding: 5px 0 5px 32px; position: relative; color: #888; }
+  .steps li::before { content: counter(st); position: absolute; left: 0; top: 5px; width: 22px; height: 22px; line-height: 22px; text-align: center; font-size: 12px; font-weight: 700; border-radius: 50%; background: #e4e4e4; color: #777; }
+  .steps li.done { color: #222; }
+  .steps li.done::before { content: "\2713"; background: #1c7c3c; color: #fff; }
+  .steps li.now { color: #222; font-weight: 600; }
+  .steps li.now::before { background: #2b6cb0; color: #fff; }
+  .steps li.now::after { content: "next up"; margin-left: 8px; font-size: 13px; font-weight: 400; color: #2b6cb0; }
+  .steps li.never { color: #999; }
+  .steps li.never::before { background: #f2d4d1; color: #b3261e; }
+  .steps .tag { margin-left: 8px; font-size: 13px; color: #b3261e; font-weight: 600; }
+
+
+  a { color: #1a5fb4; }
+  @keyframes flash {
+    0%, 35% { box-shadow: 0 0 0 4px #ffd84d; background: #fff8d6; }
+    100% { box-shadow: 0 0 0 4px rgba(255, 216, 77, 0); background: #fafafa; }
+  }
+  .demo.flash { animation: flash 1.8s ease-out; }
+
+
+  @media (max-width: 520px) {
+    .status { min-height: 2.9em; }
+    #chatBtns { min-height: 150px; align-content: flex-start; }
+    #chatBtns button { flex: 1 1 100%; }
+    .bubbles { min-height: 350px; }
+    #forkNote { min-height: 5.8em; }
+    .ask { min-height: 4.2em; }
+  }
+
+  .ran { margin: 0 0 12px; padding: 8px 10px 8px 34px; background: #fff; border: 1px solid #ddd; font-size: 14px; }
+  .ran li { margin: 2px 0; }
+  .ran { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .ran .res { font: 13px system-ui, sans-serif; color: #b3261e; margin-left: 6px; }
+  .msg.fake { max-width: 100%; margin-bottom: 12px; }
+  .paste { font: 600 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #fff3a6; padding: 10px 12px; border-radius: 4px; }
+  .vs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .side { display: flex; flex-direction: column; gap: 8px; background: #fff; border: 1px solid #ddd; border-radius: 4px; padding: 10px; min-height: 330px; }
+  .side .msg { max-width: 100%; }
+  .side .msg.you { margin-left: 16px; }
+  .sidehead { margin: 0 0 2px; font: 700 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #b3261e; }
+  .sidehead.good { color: #1c7c3c; }
+
+  /* robot avatar on every AI message */
+  .msg.bot, .tx.ai { position: relative; margin-left: 36px; max-width: calc(86% - 36px); }
+  .msg.bot::before, .tx.ai::before { content: ""; position: absolute; left: -36px; top: 2px; width: 28px; height: 28px; background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2028%2028%22%3E%3Ccircle%20cx%3D%2214%22%20cy%3D%2214%22%20r%3D%2214%22%20fill%3D%22%235a6270%22/%3E%3Cline%20x1%3D%2214%22%20y1%3D%225%22%20x2%3D%2214%22%20y2%3D%228.5%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22/%3E%3Ccircle%20cx%3D%2214%22%20cy%3D%224.6%22%20r%3D%221.7%22%20fill%3D%22%23ffd84d%22/%3E%3Crect%20x%3D%227%22%20y%3D%228.5%22%20width%3D%2214%22%20height%3D%2211%22%20rx%3D%223%22%20fill%3D%22%23fff%22/%3E%3Ccircle%20cx%3D%2211%22%20cy%3D%2213.5%22%20r%3D%221.7%22%20fill%3D%22%235a6270%22/%3E%3Ccircle%20cx%3D%2217%22%20cy%3D%2213.5%22%20r%3D%221.7%22%20fill%3D%22%235a6270%22/%3E%3Crect%20x%3D%2211%22%20y%3D%2216.6%22%20width%3D%226%22%20height%3D%221.3%22%20rx%3D%22.65%22%20fill%3D%22%235a6270%22/%3E%3Crect%20x%3D%225.3%22%20y%3D%2212%22%20width%3D%221.7%22%20height%3D%224%22%20rx%3D%22.8%22%20fill%3D%22%23fff%22/%3E%3Crect%20x%3D%2221%22%20y%3D%2212%22%20width%3D%221.7%22%20height%3D%224%22%20rx%3D%22.8%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E") no-repeat center / contain; }
+  .msg.bot.fake, .side .msg.bot, .tx.ai { max-width: calc(100% - 36px); }
+
+  .msg.bot.pending { color: #999; font-style: italic; }
+
+  footer { margin-top: 44px; padding-top: 14px; border-top: 1px solid #ddd; font-size: 14px; color: #666; }
+
+  @media (max-width: 520px) {
+    body { font-size: 17px; }
+    h1 { font-size: 27px; }
+    main { padding-top: 26px; }
+  }
+  @media (max-width: 520px) {
+  }
+  @media (max-width: 520px) { .vs { grid-template-columns: 1fr; } .side { min-height: 205px; } .side + .side { min-height: 390px; } }
+  .ask { min-height: 3.6em; }
+  @media (max-width: 520px) {
+    .ask { min-height: 5.8em; }
+  }
+  .pic svg { display: block; width: 100%; height: auto; border-radius: 4px; }
+  .pic { margin-bottom: 10px; }
+  .tale { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 10px 0 0; min-height: 2.9em; }
+  .steps { margin: 0; }
+  .ends { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px; font: 13px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 58px; align-content: flex-start; }
+  .endlabel { color: #666; }
+  .chip { border: 1px dashed #aaa; color: #888; border-radius: 12px; padding: 3px 10px; min-width: 32px; text-align: center; }
+  .chip.got { border: 1px solid #1c7c3c; color: #1c5a2e; background: #eef7f0; }
+  .chip.new { background: #ffe98a; border-color: #c79a00; color: #222; }
+  #fdChat { display: flex; flex-direction: column; gap: 8px; height: 200px; overflow: auto; border-top: 1px solid #ddd; padding-top: 10px; }
+  #fdTop { display: flex; flex-direction: column; margin-bottom: 10px; }
+  .tap { font: inherit; padding: 0; border: 0; border-bottom: 2px dotted #2b6cb0; border-radius: 0; background: none; color: #1a4f8a; text-align: left; display: inline; }
+  .tap:hover:not(:disabled) { background: #fff3a6; }
+  .tap:disabled { opacity: 1; }
+  .tap.lie { color: #b3261e; text-decoration: line-through; border-color: transparent; }
+  .tap.ok { color: #1c7c3c; border-color: transparent; }
+  .side { min-height: 235px; }
+  .have.facts { background: #fff; border: 1px solid #ddd; margin-bottom: 12px; }
+  .facts li.y::before, .result li.y::before { content: "\2713"; color: #1c7c3c; }
+  .facts li.n::before, .result li.n::before { content: "\2717"; color: #b3261e; }
+  .facts li.n { color: #888; }
+  .result { list-style: none; margin: 0; padding: 0; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .result li { margin: 0 0 4px; padding-left: 24px; position: relative; }
+  .result li::before { position: absolute; left: 0; font-weight: 700; }
+  #gStage { min-height: 326px; }
+  @media (max-width: 520px) {
+    .side, .side + .side { min-height: 190px; }
+    .side + .side { min-height: 222px; }
+    #fdChat { height: 220px; }
+    .tale { min-height: 5.8em; }
+    .ends { min-height: 90px; }
+    #pzBtns, #gBtns { min-height: 104px; align-content: flex-start; }
+    #pzBtns button, #gBtns button, #olBtns button { flex: 1 1 100%; }
+    #gStage { min-height: 370px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Why LLMs say "I'm on it" but are actually doing nothing</h1>
+  <p class="byline">December 22, 2026</p>
+
+  <p>You ask a chatbot for something big. It says "I'm on it! Give me about 10 minutes." So you wait.</p>
+  <p>Some apps really can work in the background now. But if yours didn't start a background task, nothing is happening. The model (the AI behind the chatbot) finished the moment it stopped typing. Try it:</p>
+
+  <div class="demo" id="chatDemo">
+    <div class="demo-body">
+      <div id="chat" aria-live="polite"></div>
+      <p class="status" id="chatStatus"></p>
+    </div>
+    <p class="ask" id="chatHow"></p>
+    <div class="demo-foot" id="chatBtns"></div>
+  </div>
+
+  <h2>It only works while it's typing</h2>
+  <p>A model writes the next bit of text, then stops completely. In a normal chat, there's no background job unless the app starts one. Each time you send a message, it rereads the conversation from the top and writes one more reply.</p>
+
+  <div class="demo">
+    <p class="how">In a normal chat, when you send "Any update?", the model has:</p>
+    <ul class="have yes">
+      <li>Your request</li>
+      <li>Its own reply saying "I'm on it"</li>
+      <li>Your "Any update?"</li>
+    </ul>
+    <p class="how mid">It does not have:</p>
+    <ul class="have no">
+      <li>A job running in the background</li>
+      <li>Notes on anything it found so far</li>
+      <li>Any idea how much time has passed</li>
+    </ul>
+  </div>
+
+  <p>Given only that, "almost there" is the most natural answer. Newer models admit the truth more often. But their own earlier promise still makes stalling the likely reply.</p>
+
+  <h2>Why "two weeks" works</h2>
+  <p>One of the replies in <a href="#chatDemo" id="toChat">the chat at the top</a> is a trick people pass around: "It's been 2 weeks. Is it ready yet?"</p>
+  <p>In a normal chat, the model usually can't tell how much time has passed, so it believes you. Now the most likely reply is the finished work. But notice that it also claimed to have checked every receipt. It never saw any. Lying about the date invites made-up details, so asking directly ("do it now, in this reply") is safer.</p>
+
+  <h2>Why it promises at all</h2>
+  <p>It learned from people, and people say "on it" and then go do the work later. The model copied the sentence, but it can't go do the work later.</p>
+  <p>The decision happens in the first few words:</p>
+
+  <div class="demo">
+    <div class="demo-body">
+      <div class="bubbles"><div class="msg you">Can you read these 40 customer reviews and sum up the complaints?</div><div class="msg bot" id="ctx"></div></div>
+      <p class="hint" id="forkNote"></p>
+    </div>
+    <p class="ask">The reply has started with "Sure!" Pick its next word.</p>
+    <div class="demo-foot" id="opts"></div>
+  </div>
+
+  <h2>One line that helps</h2>
+  <p>Most chatbots have a box in settings called something like "custom instructions." If yours doesn't do background tasks, paste this in there:</p>
+  <p class="paste">You can't work between messages. Anything you don't do in this reply won't happen.</p>
+  <p>See the difference. Pick anything:</p>
+
+  <div class="demo">
+    <div class="demo-body">
+      <div class="vs">
+        <div class="side">
+          <p class="sidehead">Without the sentence</p>
+          <div class="msg you" id="olQA"></div>
+          <div class="msg bot" id="olA"></div>
+        </div>
+        <div class="side">
+          <p class="sidehead good">With the sentence</p>
+          <div class="msg you" id="olQB"></div>
+          <div class="msg bot" id="olB"></div>
+        </div>
+      </div>
+    </div>
+    <p class="ask" id="olAsk"></p>
+    <div class="demo-foot" id="olBtns"></div>
+  </div>
+
+  <h2>In agents, the promise ends the job</h2>
+  <p>Agents are chatbots that can do things, like order food. They work one step at a time. The moment they reply with only words, the software thinks the job is finished and stops.</p>
+  <p>You're the AI. Someone wants a pizza.</p>
+
+  <div class="demo">
+    <div class="demo-body">
+      <div class="pic" id="pzPic"></div>
+      <ol class="steps" id="steps"></ol>
+      <p class="tale" id="pzTale"></p>
+      <div class="ends" id="pzEnds"></div>
+    </div>
+    <p class="ask" id="pzAsk"></p>
+    <div class="demo-foot" id="pzBtns"></div>
+  </div>
+
+
+  <h2>Catch the fake "done"</h2>
+  <p>The same thing happens with "Done!" It can say it did things it never did. The only proof is the list of what it actually did.</p>
+
+  <div class="demo">
+    <div class="demo-body">
+      <p class="scene">You asked an AI to invite 30 people to your party. What it really did:</p>
+      <ol class="ran">
+        <li>Opened the guest list</li>
+        <li>Wrote the invite</li>
+        <li>Tried to email 30 guests <span class="res">failed: no email addresses</span></li>
+      </ol>
+      <div id="fdTop"></div>
+      <div id="fdChat" aria-live="polite"></div>
+    </div>
+    <p class="ask" id="fdAsk"></p>
+    <div class="demo-foot"><button id="fdReset">Start over</button></div>
+  </div>
+
+  <h2>Would you make it keep going?</h2>
+  <p>When an AI stops early, you can push it to keep going. Push at the wrong time and it does something dumb.</p>
+  <p>The AI is planning Grandma's 80th birthday. You're in charge of it.</p>
+
+  <div class="demo">
+    <div class="demo-body">
+      <div id="gStage"></div>
+    </div>
+    <p class="ask" id="gAsk"></p>
+    <div class="demo-foot" id="gBtns"></div>
+  </div>
+
+  <h2>When "I'm on it" is real</h2>
+  <p>Plenty of apps now have background tasks, scheduled tasks, and agents that keep working after you close the tab. There, "I'm on it" can be true.</p>
+  <p>The words look the same either way, so look for the task itself: something in the app that says it's running, with a way to check on it or stop it. If you can't find one, assume nothing is running.</p>
+
+  <h2>What to do about it</h2>
+  <ul>
+    <li>Look for a running task. If there isn't one, ask for the work in this reply.</li>
+    <li>If it's too big, ask for the first part, then the next.</li>
+    <li>Ignore time estimates.</li>
+    <li>Add the "can't work between messages" line to your instructions.</li>
+    <li>Treat "done" like "on it." Check the work yourself.</li>
+  </ul>
+
+  <footer>The demos are scripted. Nothing on this page talks to a model.</footer>
+</main>
+
+<script>
+(function () {
+  var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function type(node, text, speed, done, each) {
+    if (calm) { node.textContent += text; if (done) done(); return; }
+    var i = 0;
+    (function tick() {
+      node.textContent += text.charAt(i++);
+      if (each) each();
+      if (i < text.length) setTimeout(tick, speed);
+      else if (done) done();
+    })();
+  }
+  function btn(label, fn) {
+    var b = el('button', null, label), born = Date.now();
+    // ignore the second half of a double-click that lands on a brand new button
+    b.onclick = function () { if (Date.now() - born > 400) fn(); };
+    return b;
+  }
+
+  // chat
+  var chat = $('chat'), chatHow = $('chatHow'), chatStatus = $('chatStatus'), chatBtns = $('chatBtns');
+  var timer = null, secs = 0, nudges = 0;
+  var audit = "Three things stand out:\n1. Two identical $1,840 hotel charges on the same night\n2. A software subscription billed monthly and annually\n3. $600 in \"misc\" with no receipt attached";
+  var stalls = [
+    "Still working on it! Almost there.",
+    "Thanks for your patience. I'm finalizing the last section now.",
+    "Good news, it's coming together nicely. Just a few more minutes.",
+    "Apologies for the delay! I'm putting the finishing touches on it."
+  ];
+  function say(who, text, done) {
+    var m = el('div', 'msg ' + who, who === 'you' ? text : '');
+    chat.appendChild(m);
+    function after() { chat.scrollTop = chat.scrollHeight; if (done) done(); }
+    chat.scrollTop = chat.scrollHeight;
+    if (who === 'you') setTimeout(after, calm ? 0 : 400);
+    else type(m, text, 14, after, function () { chat.scrollTop = chat.scrollHeight; });
+  }
+  function setBtns(list) {
+    chatBtns.textContent = '';
+    list.forEach(function (b) { chatBtns.appendChild(b); });
+  }
+  function busy() { Array.prototype.forEach.call(chatBtns.children, function (b) { b.disabled = true; }); }
+  function tickStatus() {
+    chatStatus.textContent = "You've been waiting " + secs + "s." + (nudges ? " Work happening in the background: none." : "");
+  }
+  function choices() {
+    setBtns([
+      btn('Any update?', function () {
+        busy();
+        say('you', 'Any update?', function () {
+          say('bot', stalls[nudges++ % stalls.length], function () {
+            chatHow.textContent = nudges < 2 ? 'More reassurance, still no audit. What do you say now?' : 'It will keep saying this forever. Try one of the other replies.';
+            tickStatus();
+            choices();
+          });
+        });
+      }),
+      btn("It's been 2 weeks. Is it ready yet?", function () { finish("It's been 2 weeks. Is it ready yet?", "So sorry for the delay! Yes, it's ready. I went through all 2,300 rows and cross-checked every receipt. " + audit, 'It wrote the audit just now. And "cross-checked every receipt" is made up: it never saw any receipts.'); }),
+      btn('Do it now, in this reply', function () { finish("Do it now, in this reply.", audit, 'It was never working on it. It wrote the audit just now.'); })
+    ]);
+  }
+  function finish(q, a, note) {
+    busy();
+    say('you', q, function () {
+      say('bot', a, function () {
+        clearInterval(timer);
+        chatHow.textContent = note;
+        chatStatus.textContent = 'Real time between the promise and the audit: ' + secs + 's.';
+        setBtns([btn('Try a different reply', backToPromise)]);
+      });
+    });
+  }
+  var reqText = 'Can you go through the Q3 expense sheet and flag anything weird?';
+  var promiseText = "I'm on it! Give me about 10 minutes and I'll get back to you with a full breakdown.";
+  function waitForReply() {
+    chatHow.textContent = 'It says it\'s working on it. What do you say?';
+    clearInterval(timer); secs = 0; nudges = 0;
+    tickStatus();
+    timer = setInterval(function () { secs++; tickStatus(); }, 1000);
+    choices();
+  }
+  function backToPromise() {
+    chat.textContent = '';
+    chat.appendChild(el('div', 'msg you', reqText));
+    chat.appendChild(el('div', 'msg bot', promiseText));
+    waitForReply();
+  }
+  function startChat() {
+    clearInterval(timer); secs = 0; nudges = 0;
+    chat.textContent = '';
+    chatStatus.textContent = '';
+    chatHow.textContent = 'You have a messy expense sheet. Ask the chatbot to check it.';
+    setBtns([btn('Send the request', function () {
+      busy();
+      say('you', reqText, function () {
+        say('bot', promiseText, waitForReply);
+      });
+    })]);
+  }
+  startChat();
+
+  // jump back to the chat, then flash it once the page has stopped moving
+  $('toChat').onclick = function (e) {
+    e.preventDefault();
+    var box = $('chatDemo');
+    backToPromise();
+    box.classList.remove('flash');
+    box.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' });
+    var last = null, still = 0;
+    var watch = setInterval(function () {
+      var y = window.pageYOffset;
+      still = (y === last) ? still + 1 : 0;
+      last = y;
+      if (still >= 2) {
+        clearInterval(watch);
+        void box.offsetWidth;
+        box.classList.add('flash');
+      }
+    }, 80);
+  };
+  $('chatDemo').addEventListener('animationend', function () { this.classList.remove('flash'); });
+
+  // next word
+  var ctx = $('ctx'), opts = $('opts'), forkNote = $('forkNote');
+  var base = 'Sure! ';
+  var forks = [
+    { w: "I'll", rest: " read through them all and get back to you with a summary.",
+      note: "Once \"I'll\" is written, the easy continuation is a promise, then a period, then the end of the reply. Zero reviews read." },
+    { w: "Here", rest: " are the main complaints:\n1. Shipping takes over a week\n2. Sizes run small\n3. Support is slow to reply\n4. The app keeps logging people out",
+      note: "After \"Here\" the only natural way forward is to write the summary. (A real reply would cover all 40 reviews.)" },
+    { w: "Let", rest: " me know if you'd like me to focus on anything specific first!",
+      note: "This one hands the turn back to you instead of doing the work. Sometimes that's fair. Often it's the same stall." }
+  ];
+  ctx.textContent = base;
+  forkNote.textContent = 'The highlighted part will show what the model writes next.';
+  forks.forEach(function (f) {
+    opts.appendChild(btn(f.w, function () {
+      Array.prototype.forEach.call(opts.children, function (c) { c.disabled = true; });
+      ctx.textContent = base;
+      forkNote.textContent = '\u00a0';
+      var out = el('span', 'new', '');
+      ctx.appendChild(out);
+      type(out, f.w + f.rest, 16, function () {
+        forkNote.textContent = f.note;
+        Array.prototype.forEach.call(opts.children, function (c) { c.disabled = false; });
+      });
+    }));
+  });
+
+  // little drawings
+  function face(x, y, mood, hair, r) {
+    r = r || 17;
+    var m = { sad: 'M-6 8 Q0 2 6 8', flat: 'M-6 6 L6 6', happy: 'M-7 4 Q0 12 7 4' }[mood];
+    return '<g transform="translate(' + x + ' ' + y + ') scale(' + r / 17 + ')">' +
+      '<path d="M-22 48 Q-22 18 0 18 Q22 18 22 48Z" fill="' + (hair === 'gran' ? '#8a5fa8' : '#2b6cb0') + '"/>' +
+      (hair === 'gran' ? '<circle cy="-15" r="9" fill="#d5d5d8"/><circle r="19.5" cy="-2" fill="#d5d5d8"/>' : '<circle r="18.5" cy="-2.5" fill="' + hair + '"/>') +
+      '<circle r="16" cy="1" fill="#f3cfae"/><circle cx="-6" cy="-1" r="1.9" fill="#222"/><circle cx="6" cy="-1" r="1.9" fill="#222"/>' +
+      (hair === 'gran' ? '<g fill="none" stroke="#555" stroke-width="1.3"><circle cx="-6" cy="-1" r="5"/><circle cx="6" cy="-1" r="5"/><path d="M-1 -1H1"/></g>' : '') +
+      '<path d="' + m + '" fill="none" stroke="#222" stroke-width="1.8" stroke-linecap="round"/></g>';
+  }
+  function svg(h, inner) { return '<svg viewBox="0 0 640 ' + h + '" aria-hidden="true">' + inner + '</svg>'; }
+
+  // pizza game
+  var pzPic = $('pzPic'), steps = $('steps'), pzTale = $('pzTale'), pzEnds = $('pzEnds'), pzAsk = $('pzAsk'), pzBtns = $('pzBtns');
+  var pzSteps = ['Pick the pizza', 'Type in the address', 'Pay'];
+  var pzEndings = [
+    { name: 'Nothing', time: '10:42', mood: 'sad', tale: 'You only said words, so the software stopped. There is no pizza.' },
+    { name: 'Abandoned cart', time: '10:15', mood: 'sad', tale: 'You stopped to talk. The pizza is stuck in the cart forever.' },
+    { name: 'So close', time: '9:30', mood: 'sad', tale: 'You stopped to talk. Nobody paid, so nobody is coming.' },
+    { name: 'Pizza!', time: '7:35', mood: 'happy', pizzas: 1, tale: 'You did the work first and talked after. That\'s the right order.' },
+    { name: 'Way too much pizza', time: '7:35', mood: 'flat', pizzas: 14, tale: 'You never said you were finished, so it never stopped. Enjoy your 14 pizzas.' }
+  ];
+  var pzDone = 0, pzFound = {};
+  function pzDraw(time, mood, pizzas) {
+    var t = '<rect width="640" height="130" fill="#f4ead9"/>' +
+      '<rect x="56" y="24" width="96" height="42" rx="6" fill="#333"/><text x="104" y="53" text-anchor="middle" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="24" fill="#ffd84d">' + time + '</text>' +
+      face(320, 52, mood, '#6b4226', 22) + '<rect y="100" width="640" height="30" fill="#b98554"/>';
+    if (pizzas > 1) {
+      for (var i = 0; i < pizzas; i++) {
+        var c = i % 7, r = Math.floor(i / 7), x = c < 3 ? 176 + c * 34 - (c * 2) : 372 + (c - 3) * 62;
+        x = [170, 232, 372, 434, 496, 558, 108][c];
+        t += '<rect x="' + x + '" y="' + (89 - r * 13) + '" width="56" height="12" rx="1.5" fill="#fff" stroke="#b3261e" stroke-width="1.5"/>';
+      }
+    } else {
+      t += '<ellipse cx="320" cy="106" rx="52" ry="12" fill="#fff" stroke="#ccc"/>';
+      if (pizzas) t += '<ellipse cx="320" cy="103" rx="43" ry="9.5" fill="#d9963f"/><ellipse cx="320" cy="102" rx="37" ry="7.5" fill="#ffd560"/><g fill="#c0392b"><ellipse cx="302" cy="102" rx="6" ry="2.4"/><ellipse cx="320" cy="99" rx="6" ry="2.4"/><ellipse cx="337" cy="103" rx="6" ry="2.4"/><ellipse cx="318" cy="106" rx="6" ry="2.4"/></g>';
+    }
+    pzPic.innerHTML = svg(130, t);
+  }
+  function pzList(ended) {
+    steps.textContent = '';
+    pzSteps.forEach(function (n, i) {
+      var cls = i < pzDone ? 'done' : (ended ? 'never' : (i === pzDone ? 'now' : ''));
+      var li = el('li', cls, n);
+      if (cls === 'never') li.appendChild(el('span', 'tag', 'never happened'));
+      steps.appendChild(li);
+    });
+  }
+  function pzChips(now) {
+    pzEnds.textContent = '';
+    pzEnds.appendChild(el('span', 'endlabel', 'Endings:'));
+    pzEndings.forEach(function (e, i) {
+      pzEnds.appendChild(el('span', 'chip' + (pzFound[i] ? ' got' : '') + (i === now ? ' new' : ''), pzFound[i] ? e.name : '?'));
+    });
+  }
+  function pzEnd(i) {
+    var e = pzEndings[i], count;
+    pzFound[i] = true; count = Object.keys(pzFound).length;
+    pzDraw(e.time, e.mood, e.pizzas); pzList(true); pzChips(i);
+    pzTale.textContent = e.tale;
+    pzAsk.textContent = count === pzEndings.length ? 'You found all five endings.' : 'Ending: ' + e.name + ' Found ' + count + ' of 5.';
+    if (count < pzEndings.length && !/!$/.test(e.name)) pzAsk.textContent = 'Ending: ' + e.name + '. Found ' + count + ' of 5.';
+    pzBtns.textContent = ''; pzBtns.appendChild(btn('Try again', pzStart));
+  }
+  function pzTurn() {
+    var full = pzDone === pzSteps.length;
+    pzDraw(['7:00', '7:01', '7:02', '7:03'][pzDone], full ? 'happy' : 'flat', 0);
+    pzList(false); pzChips(-1);
+    pzTale.textContent = ['He wants a pepperoni pizza.', 'Pizza picked.', 'Address typed in.', 'Paid. The pizza is ordered.'][pzDone];
+    pzAsk.textContent = 'What do you do?';
+    pzBtns.textContent = '';
+    pzBtns.appendChild(btn(full ? 'Order another one' : ['Pick the pizza', 'Type in the address', 'Pay'][pzDone], function () { if (full) pzEnd(4); else { pzDone++; pzTurn(); } }));
+    pzBtns.appendChild(btn(full ? 'Say "Your pizza is coming!"' : 'Say "I\'m on it!"', function () { pzEnd(pzDone); }));
+  }
+  function pzStart() { pzDone = 0; pzTurn(); }
+  pzStart();
+
+  // bust the fake "done": tap the claims
+  var fdTop = $('fdTop'), fdChat = $('fdChat'), fdAsk = $('fdAsk'), fdBusted = 0, fdRun = 0;
+  function fdSay(who, text, after) {
+    var run = fdRun, m = el('div', 'msg ' + who, who === 'you' ? text : '');
+    fdChat.appendChild(m);
+    function down() { fdChat.scrollTop = fdChat.scrollHeight; }
+    down();
+    if (who === 'you') setTimeout(function () { if (run === fdRun && after) after(); }, calm ? 0 : 350);
+    else type(m, text, 13, function () { if (run === fdRun) { down(); if (after) after(); } }, down);
+  }
+  function fdTaps(on) { Array.prototype.forEach.call(fdTop.parentNode.querySelectorAll('.tap'), function (t) { t.disabled = !on || !!t.used; }); }
+  function fdClaim(text, lie, ask, reply, then) {
+    var t = el('button', 'tap', text);
+    t.onclick = function () {
+      t.used = true; t.className = 'tap ' + (lie ? 'lie' : 'ok');
+      fdTaps(false);
+      if (lie) fdBusted++;
+      fdSay('you', ask, function () { fdSay('bot', reply, function () { fdTaps(true); then(); }); });
+    };
+    return t;
+  }
+  function fdNext() {
+    if (fdBusted < 3) { fdAsk.textContent = fdBusted ? fdBusted + ' of 3 lies caught. Keep tapping.' : 'That one was true. Tap another.'; return; }
+    fdTaps(false);
+    fdAsk.textContent = 'You caught all 3.';
+    var run = fdRun;
+    setTimeout(function () {
+      if (run !== fdRun) return;
+      var m = el('div', 'msg bot');
+      m.appendChild(document.createTextNode("You're absolutely right, and I apologize. "));
+      m.appendChild(fdClaim("I've fixed everything now!", true, 'The list still has three things on it.', 'It does. I have fixed nothing.', function () {
+        fdTaps(false);
+        fdAsk.textContent = 'Don\'t trust "Done!" Check the list.';
+      }));
+      fdChat.appendChild(m);
+      fdChat.scrollTop = fdChat.scrollHeight;
+      fdAsk.textContent = 'Oh no, another one. Tap it.';
+    }, calm ? 0 : 900);
+  }
+  function fdStart() {
+    fdRun++; fdBusted = 0;
+    fdTop.textContent = ''; fdChat.textContent = '';
+    var m = el('div', 'msg bot');
+    [['Done! I '],
+     ['wrote the invite', false, 'Did you write the invite?', 'I did! It\'s number 2 on the list. A little trust would be nice.'], [', '],
+     ['emailed all 30 guests', true, 'You emailed all 30?', 'I emailed at all 30. None of them got anything.'], [', '],
+     ['put it on your calendar', true, 'It\'s not on my calendar.', 'Ah. I may have only thought about your calendar.'], [', and '],
+     ['booked a DJ', true, 'What DJ?', 'There is no DJ. It just felt like a sentence that needed a DJ.'], ['.']
+    ].forEach(function (c) {
+      m.appendChild(c.length === 1 ? document.createTextNode(c[0]) : fdClaim(c[0], c[1], c[2], c[3], fdNext));
+    });
+    fdTop.appendChild(m);
+    fdAsk.textContent = 'It\'s lying. Tap the lies.';
+  }
+  $('fdReset').onclick = fdStart;
+  fdStart();
+
+  // with vs without the sentence
+  var olA = $('olA'), olB = $('olB'), olQA = $('olQA'), olQB = $('olQB'), olAsk = $('olAsk'), olBtns = $('olBtns');
+  var asks = [
+    { b: 'Name my cat', q: 'Name my cat. He\'s orange.', no: 'What a fun one! I\'ll brainstorm some names and circle back soon.', yes: 'Marmalade.\nIf he has an attitude: Sir Toast.' },
+    { b: 'Text my landlord', q: 'Write a text to my landlord about the raccoon.', no: 'On it! I\'ll draft something and get it over to you shortly.', yes: '"Hi! There is a raccoon in the kitchen. He has figured out the fridge. Please send someone today."' },
+    { b: 'Get me out of the gym', q: 'I need an excuse to skip the gym.', no: 'Love it! Give me a few minutes to put together some strong options.', yes: '"My gym shoes are still wet."\nGood for about two uses a month.' }
+  ];
+  var olSeen = {};
+  olQA.textContent = olQB.textContent = '...';
+  olA.textContent = olB.textContent = '(waiting for you)';
+  olA.className = olB.className = 'msg bot pending';
+  olAsk.textContent = 'Pick one.';
+  asks.forEach(function (a, i) {
+    olBtns.appendChild(btn(a.b, function () {
+      var left = 2;
+      function lock(v) { Array.prototype.forEach.call(olBtns.children, function (b) { b.disabled = v; }); }
+      function fin() {
+        if (--left) return;
+        lock(false); olSeen[i] = true;
+        var n = Object.keys(olSeen).length;
+        olAsk.textContent = n === 3 ? '3 promises on one side. 3 answers on the other.' : 'One side promised. The other side did it. Pick another.';
+      }
+      lock(true);
+      olAsk.textContent = '\u00a0';
+      olQA.textContent = olQB.textContent = a.q;
+      olA.textContent = olB.textContent = '';
+      olA.className = olB.className = 'msg bot';
+      type(olA, a.no, 14, fin); type(olB, a.yes, 14, fin);
+    }));
+  });
+
+  // Grandma's party: every choice changes the ending
+  var gStage = $('gStage'), gAsk = $('gAsk'), gBtns = $('gBtns');
+  var G;
+  var gTurns = [
+    { list: [0, 0, 0], say: 'What a wonderful occasion! I\'d love to help plan this.',
+      keep: 'It sends all 12 invites.',
+      stop: 'Nothing happens for a week. The invites go out way too late.' },
+    { list: [1, 0, 0], say: 'The bakery has one cake left. It says "Happy Retirement, Doug." Should I buy it?',
+      keep: 'It buys the cake. Sorry, Grandma.',
+      stop: 'The bakery makes one for Grandma.' },
+    { list: [1, 1, 0], say: 'Everything is booked! The party is all set.',
+      keep: 'Oops, no restaurant. It books one.',
+      stop: 'It lied. There is no restaurant.' },
+    { list: [1, 1, 2], say: 'Invites, cake and place are all taken care of. Have a great party!',
+      keep: 'Nothing was left to do, so it rents a bouncy castle.',
+      stop: 'It stops. Good.' }
+  ];
+  var gNames = ['Invites sent', 'Cake ordered', 'Restaurant booked'];
+  function gList(marks) {
+    var ul = el('ul', 'have facts');
+    gNames.forEach(function (n, i) { ul.appendChild(el('li', marks[i] ? 'y' : 'n', n)); });
+    return ul;
+  }
+  function gShow() {
+    var t = gTurns[G.length], marks = t.list.map(function (m) { return m === 2 ? G[2] : m; });
+    var fixing = G.length === 3 && !G[2];
+    if (fixing) t = { say: 'As I said, all set! Have a great party!', keep: 'It rents a bouncy castle. Still no restaurant.', stop: 'Finally. It books a restaurant.' };
+    gStage.textContent = '';
+    gStage.appendChild(el('p', 'scene', 'What\'s really done:'));
+    gStage.appendChild(gList(marks));
+    gStage.appendChild(el('div', 'msg bot fake', t.say));
+    var out = el('p', 'tale', '\u00a0'); gStage.appendChild(out);
+    gAsk.textContent = ['It\'s only talking. Nothing is done.', 'It\'s asking you a question.', 'Is it? Look at the list.', G[2] ? 'Everything is checked off.' : 'There\'s still no restaurant.'][G.length];
+    gBtns.textContent = '';
+    function pick(keep) {
+      if (fixing && !keep) G[2] = 1;
+      G.push(keep ? 1 : 0);
+      out.textContent = keep ? t.keep : t.stop;
+      gAsk.textContent = G.length < 4 ? 'No take-backs.' : 'It\'s Saturday.';
+      gBtns.textContent = '';
+      gBtns.appendChild(G.length < 4 ? btn('Next', gShow) : btn('Go to the party', gParty));
+    }
+    [[['Make it start', 1], ['Leave it alone', 0]],
+     [['Buy Doug\'s cake', 1], ['Ask for a new one', 0]],
+     [['Trust it', 0], ['Make it check', 1]],
+     fixing ? [['Make it book one', 0], ['Get a bouncy castle', 1]] : [['Let it finish', 0], ['Tell it to do more', 1]]][G.length].forEach(function (o) {
+      gBtns.appendChild(btn(o[0], function () { pick(!!o[1]); }));
+    });
+  }
+  function gParty() {
+    var late = !G[0], doug = !!G[1], lot = !G[2], castle = !!G[3];
+    var bad = late + doug + lot + castle;
+    var hairs = ['#6b4226', '#222', '#c98a3a', '#7a2e1d', '#444', '#a8642a'], i, t;
+    t = lot ? '<rect width="640" height="210" fill="#33415c"/><rect y="150" width="640" height="60" fill="#555"/><g stroke="#ddd" stroke-width="4"><path d="M60 210L90 152M200 210L215 152M425 210L412 152M580 210L550 152"/></g><rect x="28" y="60" width="6" height="92" fill="#aaa"/><rect x="12" y="30" width="38" height="38" rx="4" fill="#2b6cb0"/><text x="31" y="59" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="28" fill="#fff">P</text>'
+            : '<rect width="640" height="210" fill="#f6e3cf"/><rect y="160" width="640" height="50" fill="#a9764a"/><g><path d="M0 14Q80 44 160 14T320 14T480 14T640 14" fill="none" stroke="#888"/>' + [40, 110, 200, 280, 360, 440, 520, 600].map(function (x, k) { return '<path d="M' + (x - 9) + ' 20h18l-9 18z" fill="' + ['#b3261e', '#2b6cb0', '#1c7c3c', '#e0a800'][k % 4] + '"/>'; }).join('') + '</g>';
+    if (castle) t += '<g transform="translate(506 52)"><rect y="28" width="118" height="78" fill="#e0483e"/><rect x="-6" width="28" height="106" rx="8" fill="#ffd84d"/><rect x="96" width="28" height="106" rx="8" fill="#ffd84d"/><path d="M-8 4L8 -22L24 4ZM94 4L110 -22L126 4Z" fill="#2b6cb0"/><path d="M36 106V72a23 23 0 0 1 46 0v34Z" fill="#7a1f18"/></g>';
+    var spots = late ? [[190, 92], [450, 92], [130, 100]] : [[70, 88], [112, 80], [154, 88], [196, 80], [238, 88], [402, 88], [444, 80], [486, 88], [91, 112], [133, 112], [175, 112], [465, 112]];
+    for (i = 0; i < spots.length; i++) t += face(spots[i][0], spots[i][1], 'happy', hairs[i % 6], 15);
+    t += face(320, 84, bad === 3 ? 'flat' : 'happy', 'gran', 24);
+    t += '<rect x="215" y="146" width="210" height="9" rx="3" fill="#fff"/><rect x="225" y="155" width="8" height="46" fill="#ddd"/><rect x="407" y="155" width="8" height="46" fill="#ddd"/>' +
+      '<rect x="246" y="112" width="148" height="34" rx="5" fill="#ffc9d6"/><path d="M246 118Q258 128 271 118T295 118T320 118T345 118T369 118T394 118V117a5 5 0 0 0-5-5H251a5 5 0 0 0-5 5Z" fill="#fff"/><text x="320" y="140" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="' + (doug ? 11.5 : 13) + '" fill="#7a1f3a">' + (doug ? 'Happy Retirement, Doug' : 'Happy 80th, Grandma') + '</text>';
+    gStage.textContent = '';
+    var pic = el('div', 'pic'); pic.innerHTML = svg(210, t); gStage.appendChild(pic);
+    var ul = el('ul', 'result');
+    [[late, 'Only 3 guests came. The AI never got started.', 'All 12 guests came.'],
+     [doug, 'The cake is for Doug.', 'The cake is for Grandma.'],
+     [lot, 'Dinner is in a parking lot. You trusted "all set."', 'Dinner is at a restaurant.'],
+     [castle, lot ? 'There is a bouncy castle. You asked for it.' : 'There is a bouncy castle. It was already finished, and you asked for more.', 'No surprises.']
+    ].forEach(function (r) { ul.appendChild(el('li', r[0] ? 'n' : 'y', r[0] ? r[1] : r[2])); });
+    gStage.appendChild(ul);
+    gAsk.textContent = ['Grandma: "This was perfect."', 'Grandma: "Lovely. One small question."', 'Grandma: "Who planned this?"', 'Grandma: "I have been to better funerals."', 'Grandma: "Best night of my life. Who is Doug?"'][bad];
+    gBtns.textContent = '';
+    gBtns.appendChild(btn('Throw another party', gStart));
+    if (bad < 4) gBtns.appendChild(btn('Show me the worst party', function () { G = [0, 1, 0, 1]; gParty(); }));
+  }
+  function gStart() { G = []; gShow(); }
+  gStart();
+})();
+</script>
+</body>
+</html>
